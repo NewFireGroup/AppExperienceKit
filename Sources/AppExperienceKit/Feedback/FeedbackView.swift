@@ -66,14 +66,8 @@ public struct FeedbackView: View {
         Group {
             if isShowingAIAssistLaunchScreen {
                 aiAssistForm
-            } else if feedbackDecision.showsFeedbackNavigation {
-                feedbackForm
             } else {
-                ContentUnavailableView(
-                    "Feedback",
-                    systemImage: "bubble.left.and.text.bubble.right",
-                    description: Text("Feedback is not enabled for this release-control user.")
-                )
+                feedbackForm
             }
         }
         .navigationTitle(isShowingAIAssistLaunchScreen ? "Feedback Assist" : "Feedback")
@@ -174,7 +168,7 @@ public struct FeedbackView: View {
 
     @ToolbarContentBuilder
     private var feedbackFormToolbar: some ToolbarContent {
-        if feedbackDecision.showsFeedbackNavigation && showsPopOutButton && !AppExperiencePlatform.isPhone {
+        if showsPopOutButton && !AppExperiencePlatform.isPhone {
             ToolbarItemGroup(placement: .automatic) {
                 Button("Open in New Window", systemImage: "arrow.up.right.square") {
                     Task { await popOut() }
@@ -351,10 +345,12 @@ public struct FeedbackView: View {
     }
 
     private var canSubmitFeedback: Bool {
-        !isWorking &&
-        feedbackDecision.showsFeedbackNavigation &&
-        !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-        !summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        FeedbackFormAvailability.canSubmit(
+            isWorking: isWorking,
+            decision: feedbackDecision,
+            title: title,
+            summary: summary
+        )
     }
 
     private var canClearForm: Bool {
@@ -844,12 +840,9 @@ enum FeedbackVisualIdentity {
 }
 
 public struct FeedbackSidebarToolbarButton: View {
-    @Environment(\.releaseControlClient) private var releaseControlClient
     @Environment(\.openWindow) private var openWindow
-    @EnvironmentObject private var appLaunchSession: AppLaunchSession
     @Environment(\.feedbackPaneOpener) private var feedbackPaneOpener
-
-    @State private var feedbackDecision: ReleaseControlDecision = .disabled(.feedbackFeature)
+    @AppStorage(EarlyAdopterSettingsStore.provideFeedbackKey) private var isFeedbackEnabled = true
 
     private let launchContext: FeedbackLaunchContext
 
@@ -859,25 +852,12 @@ public struct FeedbackSidebarToolbarButton: View {
 
     public var body: some View {
         Group {
-            if feedbackDecision.showsFeedbackNavigation {
+            if isFeedbackEnabled {
                 button
             } else {
                 toolbarPlaceholder
             }
         }
-        .task(id: appLaunchSession.releaseControlPreparationID) {
-            await loadFeedbackDecision()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: ReleaseControlPreferenceStore.preferenceDidChangeNotification)) { _ in
-            Task {
-                await loadFeedbackDecision()
-            }
-        }
-    }
-
-    @MainActor
-    private func loadFeedbackDecision() async {
-        feedbackDecision = await releaseControlClient.activeDecision(for: .feedbackFeature)
     }
 
     private var button: some View {
@@ -910,16 +890,13 @@ public extension View {
 private struct PhoneFeedbackSheetToolbarModifier: ViewModifier {
     let source: FeedbackLaunchSource
 
-    @Environment(\.releaseControlClient) private var releaseControlClient
-    @EnvironmentObject private var appLaunchSession: AppLaunchSession
-
-    @State private var feedbackDecision: ReleaseControlDecision = .disabled(.feedbackFeature)
+    @AppStorage(EarlyAdopterSettingsStore.provideFeedbackKey) private var isFeedbackEnabled = true
     @State private var feedbackSheetContext: FeedbackLaunchContext?
 
     func body(content: Content) -> some View {
         content
             .toolbar {
-                if feedbackDecision.showsFeedbackNavigation && AppExperiencePlatform.isPhone {
+                if isFeedbackEnabled && AppExperiencePlatform.isPhone {
                     ToolbarItem(placement: .primaryAction) {
                         Button {
                             openFeedbackSheet()
@@ -949,19 +926,6 @@ private struct PhoneFeedbackSheetToolbarModifier: ViewModifier {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
             }
-            .task(id: appLaunchSession.releaseControlPreparationID) {
-                await loadFeedbackDecision()
-            }
-            .onReceive(NotificationCenter.default.publisher(for: ReleaseControlPreferenceStore.preferenceDidChangeNotification)) { _ in
-                Task {
-                    await loadFeedbackDecision()
-                }
-            }
-    }
-
-    @MainActor
-    private func loadFeedbackDecision() async {
-        feedbackDecision = await releaseControlClient.activeDecision(for: .feedbackFeature)
     }
 
     @MainActor

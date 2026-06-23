@@ -108,6 +108,20 @@ struct FeedbackBehaviorTests {
     }
 
     @Test
+    func earlyAdopterFeedbackSettingDefaultsOnUntilUserChangesIt() {
+        let suiteName = "FeedbackBehaviorTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let settings = EarlyAdopterSettingsStore(defaults: defaults, tokenStore: InMemoryGitHubTokenStore())
+
+        #expect(settings.isFeedbackEnabled)
+
+        settings.setFeedbackEnabled(false)
+
+        #expect(!settings.isFeedbackEnabled)
+    }
+
+    @Test
     func disconnectRemovesGitHubTokenWithoutChangingFeedbackToggle() {
         let suiteName = "FeedbackBehaviorTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
@@ -138,6 +152,39 @@ struct FeedbackBehaviorTests {
 
         #expect(!settings.isAppleAssistEnabled)
         #expect(!settings.startsFeedbackWithAppleAssist)
+    }
+
+    @Test
+    func feedbackSettingsAlwaysShowManualFeedbackAndKeepAIAssistReleaseGated() {
+        let enabledDecision = ReleaseControlDecision(
+            key: .feedbackFeature,
+            isEnabled: true,
+            variables: ["ai_assist_enabled": "true"]
+        )
+        let disabledDecision = ReleaseControlDecision.disabled(.feedbackFeature)
+
+        #expect(FeedbackSettingsAvailability.showsSettingsContent(decision: enabledDecision))
+        #expect(FeedbackSettingsAvailability.showsSettingsContent(decision: disabledDecision))
+        #expect(FeedbackSettingsAvailability.showsAIAssistSettings(decision: enabledDecision))
+        #expect(!FeedbackSettingsAvailability.showsAIAssistSettings(decision: disabledDecision))
+    }
+
+    @Test
+    func manualFeedbackSubmissionDoesNotRequireFeedbackReleaseControl() {
+        let disabledDecision = ReleaseControlDecision.disabled(.feedbackFeature)
+
+        #expect(FeedbackFormAvailability.canSubmit(
+            isWorking: false,
+            decision: disabledDecision,
+            title: "Add CSV export",
+            summary: "I want to export reports as CSV."
+        ))
+        #expect(!FeedbackFormAvailability.canSubmit(
+            isWorking: false,
+            decision: disabledDecision,
+            title: "",
+            summary: "I want to export reports as CSV."
+        ))
     }
 
     @Test

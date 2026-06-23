@@ -272,6 +272,7 @@ public struct AccountSecuritySettingsView: View {
 
 public struct FeedbackSettingsView: View {
     @Environment(\.releaseControlClient) private var releaseControlClient
+    @AppStorage(EarlyAdopterSettingsStore.provideFeedbackKey) private var showsFeedbackInApp = true
     @AppStorage(EarlyAdopterSettingsStore.appleAssistKey) private var enableAppleAssist = false
     @AppStorage(EarlyAdopterSettingsStore.startFeedbackWithAppleAssistKey) private var startFeedbackWithAppleAssist = false
 
@@ -283,9 +284,11 @@ public struct FeedbackSettingsView: View {
     @State private var isShowingFeedbackStoreResetConfirmation = false
     @State private var isResettingFeedbackStore = false
     @State private var feedbackStoreResetMessage: String?
+    @State private var feedbackSheetContext: FeedbackLaunchContext?
 
     private let authenticationPreferenceStore: ReleaseControlPreferenceStore
     private let identityStore: AppIdentityStore
+    private let githubFeedbackConfiguration: GitHubFeedbackConfiguration
 
     public init(
         authenticationPreferenceStore: ReleaseControlPreferenceStore = ReleaseControlPreferenceStore(),
@@ -294,6 +297,7 @@ public struct FeedbackSettingsView: View {
     ) {
         self.authenticationPreferenceStore = authenticationPreferenceStore
         self.identityStore = identityStore
+        self.githubFeedbackConfiguration = githubFeedbackConfiguration
         _githubAuth = StateObject(wrappedValue: GitHubAuthViewModel(
             configuration: githubFeedbackConfiguration,
             identityStore: identityStore
@@ -302,88 +306,86 @@ public struct FeedbackSettingsView: View {
 
     public var body: some View {
         List {
-            if feedbackDecision.showsFeedbackSettings {
-                Section {
-                    if FeedbackAIAssistSettings.showsSettingsToggle(decision: feedbackDecision) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Toggle("Enable Feedback Assist", isOn: appleAssistBinding)
-                                .disabled(!canEnableAppleAssist)
+            Section {
+                Toggle("Show Feedback in App", isOn: $showsFeedbackInApp)
 
-                            Text("Utilizes Apple Foundation models to take your input and help populate our feedback form")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-
-                            Divider()
-
-                            Toggle("Start with Assist", isOn: startFeedbackWithAppleAssistBinding)
-                                .disabled(!enableAppleAssist || !canEnableAppleAssist)
-
-                            Text("Feedback opens with Feedback Assist before showing the form.")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                        if let message = FeedbackAIAssistSettings.disabledMessage(for: aiAvailability) {
-                            Text(message)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-
-                    if !showsAuthenticationGitHubLinking {
-                        GitHubConnectionControls(
-                            githubAuth: githubAuth,
-                            identityStore: identityStore,
-                            onStartAuthentication: { Task { await githubAuth.startAuthentication() } },
-                            onCompleteAuthentication: { Task { await githubAuth.completeAuthentication() } },
-                            onDisconnect: { githubAuth.disconnect() }
-                        )
-                    }
-                } header: {
-                    Text("Early Adopter Feedback")
-
-                } footer: {
+                Button("Provide Feedback", systemImage: "bubble.left.and.text.bubble.right") {
+                    feedbackSheetContext = FeedbackLaunchContext(source: .settings)
                 }
-                .appExperienceListSectionSpacing(20)
 
-                Section {
-                    VStack(alignment: .leading, spacing: 20) {
-                        if isResettingFeedbackStore {
-                            ProgressView("Resetting feedback store...")
-                        }
+                Text("Controls whether Feedback appears in app navigation and toolbars. You can always provide feedback from Settings.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
 
-                        if let feedbackStoreResetMessage {
-                            Text(feedbackStoreResetMessage)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
+                if FeedbackSettingsAvailability.showsAIAssistSettings(decision: feedbackDecision) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Toggle("Enable Feedback Assist", isOn: appleAssistBinding)
+                            .disabled(!canEnableAppleAssist)
 
-                        VStack(alignment: .leading, spacing: 10) {
-                            Button("Start Over with Feedback Store", role: .destructive) {
-                                isShowingFeedbackStoreResetConfirmation = true
-                            }
-                            .disabled(isResettingFeedbackStore)
+                        Text("Utilizes Apple Foundation models to take your input and help populate our feedback form")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
 
-                            Text("Deletes feedback drafts and submitted feedback saved on this device. This cannot be undone.")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
+                        Divider()
+
+                        Toggle("Start with Assist", isOn: startFeedbackWithAppleAssistBinding)
+                            .disabled(!enableAppleAssist || !canEnableAppleAssist)
+
+                        Text("Feedback opens with Feedback Assist before showing the form.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     }
-
-                } header: {
-                    Text("Danger Zone")
-                } footer: {
-                    Text("Contains actions that are often irreversible and cannot be undone.")
+                    if let message = FeedbackAIAssistSettings.disabledMessage(for: aiAvailability) {
+                        Text(message)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                .appExperienceListSectionSpacing(20)
-            } else {
-                Section {
-                    ContentUnavailableView(
-                        "Early Adopters",
-                        systemImage: "person.crop.circle.badge.checkmark",
-                        description: Text("Early adopter feedback is disabled for the current release-control user.")
+
+                if !showsAuthenticationGitHubLinking {
+                    GitHubConnectionControls(
+                        githubAuth: githubAuth,
+                        identityStore: identityStore,
+                        onStartAuthentication: { Task { await githubAuth.startAuthentication() } },
+                        onCompleteAuthentication: { Task { await githubAuth.completeAuthentication() } },
+                        onDisconnect: { githubAuth.disconnect() }
                     )
                 }
+            } header: {
+                Text("Product Feedback")
             }
+            .appExperienceListSectionSpacing(20)
+
+            Section {
+                VStack(alignment: .leading, spacing: 20) {
+                    if isResettingFeedbackStore {
+                        ProgressView("Resetting feedback store...")
+                    }
+
+                    if let feedbackStoreResetMessage {
+                        Text(feedbackStoreResetMessage)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        Button("Start Over with Feedback Store", role: .destructive) {
+                            isShowingFeedbackStoreResetConfirmation = true
+                        }
+                        .disabled(isResettingFeedbackStore)
+
+                        Text("Deletes feedback drafts and submitted feedback saved on this device. This cannot be undone.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+            } header: {
+                Text("Danger Zone")
+            } footer: {
+                Text("Contains actions that are often irreversible and cannot be undone.")
+            }
+            .appExperienceListSectionSpacing(20)
         }
         .navigationTitle(AppSettingsDestination.productFeedback.title)
         .task {
@@ -406,6 +408,28 @@ public struct FeedbackSettingsView: View {
             }
         } message: {
             Text("This permanently deletes feedback drafts and submitted feedback saved on this device. You cannot get old items back.")
+        }
+        .sheet(item: $feedbackSheetContext) { context in
+            NavigationStack {
+                FeedbackView(
+                    launchContext: context,
+                    showsPopOutButton: false,
+                    launchSurface: .standaloneWindow,
+                    configuration: githubFeedbackConfiguration,
+                    authenticationPreferenceStore: authenticationPreferenceStore,
+                    identityStore: identityStore,
+                    onSubmitted: { feedbackSheetContext = nil }
+                )
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(role: .cancel) {
+                            feedbackSheetContext = nil
+                        }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
     }
 

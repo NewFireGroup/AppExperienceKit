@@ -29,7 +29,11 @@ public final class EarlyAdopterSettingsStore {
     }
 
     public var isFeedbackEnabled: Bool {
-        defaults.bool(forKey: Self.provideFeedbackKey)
+        if defaults.object(forKey: Self.provideFeedbackKey) == nil {
+            return true
+        }
+
+        return defaults.bool(forKey: Self.provideFeedbackKey)
     }
 
     public var isAppleAssistEnabled: Bool {
